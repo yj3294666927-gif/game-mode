@@ -1,0 +1,121 @@
+﻿# ==============================================================================
+# 【游戏模式】进程白名单配置（列入此文件的进程不会被清理）
+# ==============================================================================
+# 使用说明：
+#   1. 每行填写一个进程名（不区分大小写，带不带 .exe 均可，例如 Discord.exe 或 Discord）
+#   2. 以 # 开头的行为注释，不会生效；需要启用某项时，删除行首的 # 并保存即可
+#   3. 本工具为【白名单模式】：凡是未列入此文件的新装软件或新开机自启程序
+#      （例如 AntigravityBootAnimation.exe、夸克、微信等），游戏模式都会自动清理！
+#   4. Windows 系统核心、桌面环境、中文输入法、AMD 显卡驱动基础服务、火绒安全以及
+#      正在运行的游戏本体（steamapps\common 等目录，Wallpaper Engine 除外）已内置保护，
+#      无需在此重复添加。
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 【一、默认生效：主流游戏平台与游戏组件（不清理）】
+# ------------------------------------------------------------------------------
+# Steam
+steam.exe
+steamwebhelper.exe
+SteamService.exe
+steamerrorreporter.exe
+GameOverlayUI.exe
+
+# Epic Games
+EpicGamesLauncher.exe
+EpicWebHelper.exe
+EOSOverlayRenderer-Win64-Shipping.exe
+EOSOverlayRenderer-Win32-Shipping.exe
+
+# WeGame / 腾讯游戏
+wegame.exe
+tgp_daemon.exe
+rail.exe
+TenioDL.exe
+CrossProxy.exe
+TPHelper.exe
+
+# Xbox / Microsoft Store 游戏服务
+XboxPcApp.exe
+XboxPcAppFT.exe
+GamingServices.exe
+GamingServicesNet.exe
+GameBar.exe
+GameBarFTServer.exe
+
+# EA App / Ubisoft / Rockstar / 战网 / 拳头 / GOG / 米哈游启动器
+EADesktop.exe
+EABackgroundService.exe
+EALocalHostSvc.exe
+upc.exe
+UplayWebCore.exe
+UbisoftGameLauncher.exe
+Launcher.exe
+LauncherPatcher.exe
+SocialClubHelper.exe
+Battle.net.exe
+Agent.exe
+RiotClientServices.exe
+RiotClientUx.exe
+RiotClientUxRender.exe
+GalaxyClient.exe
+GalaxyClientService.exe
+HYP.exe
+HYPHelper.exe
+
+# 主流游戏反作弊组件（避免误杀导致游戏掉线或无法启动）
+EasyAntiCheat.exe
+EasyAntiCheat_EOS.exe
+BEService.exe
+BEDaisy.exe
+vgc.exe
+vgtray.exe
+ACE-Tray.exe
+SGuard64.exe
+SGuardSvc64.exe
+PnkBstrA.exe
+PnkBstrB.exe
+
+# ------------------------------------------------------------------------------
+# 【二、预留缺口：语音与开黑软件（需要保留时，去掉行首 # 即可）】
+# ------------------------------------------------------------------------------
+# Discord.exe
+# KOOK.exe
+# KaiHeiLa.exe
+# YY.exe
+# YYExternal.exe
+# Oopz.exe
+# ts3client_win64.exe
+# ts5client_win64.exe
+# DoDo.exe
+# WeMeetApp.exe
+# AMDNoiseSuppression.exe   # 若开黑启用了 AMD 麦克风降噪，去掉行首 # 即可保留
+
+# ------------------------------------------------------------------------------
+# 【三、预留缺口：网络代理与游戏加速器（需要保留时，去掉行首 # 即可）】
+# ------------------------------------------------------------------------------
+# v2rayN.exe
+# sing-box.exe
+# xray.exe
+# clash-verge.exe
+# mihomo.exe
+# uu.exe
+# uu_launcher.exe
+# leigod.exe
+
+# ------------------------------------------------------------------------------
+# 【四、预留缺口：常用软件与单机修改器（需要保留时，去掉行首 # 即可）】
+# ------------------------------------------------------------------------------
+# chrome.exe
+# msedge.exe
+# firefox.exe
+# QQ.exe
+# WeChat.exe
+# Weixin.exe
+# WeMod.exe
+# FLiNGTrainer.exe
+# cheatengine-x86_64.exe
+
+# ------------------------------------------------------------------------------
+# 【五、自定义白名单区域（在此下方自由添加任何你想保留的进程名）】
+# ------------------------------------------------------------------------------
