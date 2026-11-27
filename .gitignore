@@ -5,6 +5,7 @@
 上次暂停的计划任务.log
 上次关闭的壁纸.log
 上次关闭的开机动画.log
+上次关闭的悬浮窗.log
 
 # 打包与发布产物（成品统一归档在 GitHub Releases）
 dist/

@@ -4,6 +4,23 @@
 
 ---
 
+## [v2.3.0] - 2026-11-27
+
+- **成品归档下载**：[GameMode-v2.3.0-win64.zip](https://github.com/yj3294666927-gif/game-mode/releases/download/v2.3.0/GameMode-v2.3.0-win64.zip)
+- **源码快照**：[Tag v2.3.0](https://github.com/yj3294666927-gif/game-mode/tree/v2.3.0)
+
+### 桌面组件联动闭环 & 双屏防丢桌面图标重大修复
+- **桌面悬浮窗全生命周期纳入清场与恢复**：
+  - 在 `Get-ProtectedAncestorPids` 祖先进程保护链中豁免 `SubScreenWidget.exe`，即使通过桌面悬浮窗按钮直接启动「游戏模式」，也能稳定将其清理（彻底消除主屏置顶透明窗口打断 DX11/DX12 全屏直通导致的异频双屏 `1% Low` / `0.1% Low` 卡断）。
+  - 在「恢复服务（`-RestoreServices`）」新增第 5 步，打完游戏后自动以普通桌面权限重新拉起 `SubScreenWidget.exe`（并在 `.gitignore` 补充忽略 `上次关闭的悬浮窗.log`）。
+  - **防失联兜底**：清理桌面悬浮窗时自动检测并在桌面兜底生成 `恢复服务.lnk`，杜绝清场后找不到恢复按钮的问题。
+- **彻底修复 Windows 11 双屏环境下桌面图标消失 Bug**：
+  - 永久移除高危的暴力强杀 `dwm.exe` 操作，改为通过优雅卸载动态壁纸/悬浮窗 + 内核工作集裁剪温和释放 DWM 图形提交内存，避免冲坏双屏桌面图标层。
+  - 升级 Wallpaper Engine 退出机制：优先调用官方命令行 `wallpaper64.exe -control quit` 优雅卸载 `WorkerW` 宿主层，再做兜底清理，防止残留黑层遮挡桌面图标。
+  - 兜底 `taskkill` 去除 `/T` 杀进程树参数，避免误伤父进程或桌面关联宿主进程。
+
+---
+
 ## [v2.2.0] - 2026-11-27
 
 - **成品归档下载**：[GameMode-v2.2.0-win64.zip](https://github.com/yj3294666927-gif/game-mode/releases/download/v2.2.0/GameMode-v2.2.0-win64.zip)
