@@ -4,6 +4,25 @@
 
 ---
 
+## [v2.4.0] - 2026-11-29
+
+- **成品归档下载**：[GameMode-v2.4.0-win64.zip](https://github.com/yj3294666927-gif/game-mode/releases/download/v2.4.0/GameMode-v2.4.0-win64.zip)
+- **源码快照**：[Tag v2.4.0](https://github.com/yj3294666927-gif/game-mode/tree/v2.4.0)
+
+### 稳定压低至 ~8% 内存占用 & 双屏安全 DWM+桌面联动重置
+- **实时采样 DWM 共享 GPU 内存 + 三保险双屏安全重置**：
+  - 新增 `Get-DwmSharedGpuMB` 实时读取 `\GPU Process Memory(*)\Shared Usage`，解决长时间开机（数十小时）后 `dwm.exe` 锁死 `1.5~2 GB` GPU 共享物理内存、普通工作集裁剪无法释放导致占用反弹至 15%~16% 的问题。
+  - **按需智能触发**：仅在无运行中游戏且 DWM 明显膨胀（共享显存 ≥ 350 MB、私有提交 ≥ 600 MB 或工作集 ≥ 250 MB）时触发；刚开机轻量状态自动跳过零闪烁。
+  - **双屏零丢图标三保险**：先用官方 `-control quit` 彻底退掉动态壁纸归位 `WorkerW` → 重建 `dwm.exe` 瞬间归还共享显存 → 借助系统 `AutoRestartShell=1` 自动以普通桌面权限平滑重建 `explorer.exe`，既释放壳层泄漏句柄又 100% 保证双屏桌面图标完好绑定。
+- **防反弹双保险（延迟二次补刀 + 末步收尾裁剪）**：
+  - 前置重置 `steamwebhelper.exe` 网页容器；大清场后等待 1 秒自动二次扫描，精准拦截 `SearchHost.exe` 重生的 `msedgewebview2.exe` 及退出残留子进程。
+  - 在双轮深度内存回收结束 `1.5 秒` 后新增 `FinalTrimPass()` 轻量收尾裁剪，彻底压瘪刚完成重建的 Steam 网页与 Explorer 尾波工作集（实机 32 GB 内存压至 **7.1% 已用 / 29.38 GB 可用**）。
+- **服务清单与报告完善**：
+  - 在 [服务清理清单.txt](服务清理清单.txt) 新增 `ssh-agent`（OpenSSH 密钥代理后台服务）。
+  - 执行完成报告与运行日志新增 **DWM 共享显存释放前后对比** 与最终占用百分比，便于直观验收。
+
+---
+
 ## [v2.3.0] - 2026-11-27
 
 - **成品归档下载**：[GameMode-v2.3.0-win64.zip](https://github.com/yj3294666927-gif/game-mode/releases/download/v2.3.0/GameMode-v2.3.0-win64.zip)

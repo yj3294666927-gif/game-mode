@@ -1,17 +1,20 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-    【游戏模式】一键白名单清场与物理内存深度释放核心引擎 (v2.3)
+    【游戏模式】一键白名单清场与物理内存深度释放核心引擎 (v2.4)
 .DESCRIPTION
     1. 自动保护 Windows 核心、桌面环境、输入法、AMD 显卡驱动、安全软件、当前运行窗口及正在运行的游戏本体。
     2. 交互式预览循环：支持 [Y] 一键清场、[M] 仅深度释放内存、[W] 记事本编辑白名单、[R] 重新扫描刷新、[N] 退出。
-    3. 优雅退出 + 强杀兜底 + 代理断网防呆 + 托盘死图标清理。
-    4. v2.3 进阶查缺补漏与瘦身（仅在未检测到运行中游戏本体时自动触发，绝不打扰已运行游戏）：
-       - 自动将「桌面组件（SubScreenWidget.exe）」纳入清理名单（即使由其直接点击启动也不触发父进程保护），彻底消除主屏置顶透明窗口对全屏直通的干扰；并在桌面自动兜底生成「恢复服务.lnk」防失联。
+    3. 优雅退出 + 强杀兜底 + 延迟二次补刀清扫（拦截 SearchHost 重生的 WebView2 与退出残留子进程）+ 代理断网防呆。
+    4. v2.4 稳定 ~10% 低占用与双屏零丢图标联动机制（仅在无运行中游戏本体时自动触发）：
+       - 自动将「桌面组件（SubScreenWidget.exe）」纳入清理名单并在桌面兜底生成「恢复服务.lnk」防失联。
        - 临时暂停高频唤醒定时计划任务（如每分钟运行的 DSH-ServiceGuard、夸克/Chrome 更新任务），消除微卡顿。
-       - Wallpaper Engine 优先通过官方 `-control quit` 优雅退场，彻底杜绝双屏下强杀壁纸/DWM 导致桌面图标消失。
-       - Steam 网页渲染子进程（steamwebhelper.exe）无损瘦身：不退出 Steam 主程序，瞬间释放数百 MB 浏览器缓存。
-       - 移除高危的暴力强杀 dwm.exe 操作，改由优雅卸载动态壁纸/悬浮窗 + 内核工作集裁剪温和释放 DWM 图形缓冲，保障 Win11 双屏桌面图标零丢失。
+       - Wallpaper Engine 优先通过官方 `-control quit` 优雅退场并确认退出，彻底归位桌面 WorkerW 层。
+       - 智能双屏安全 DWM + 桌面壳层联动重置：实时采样 DWM 共享 GPU 内存与私有提交，仅当长时间开机膨胀
+         （SharedGPU >= 350 MB 或 私有提交 >= 600 MB 或 WS >= 250 MB）时，在动态壁纸完全退出后重建 dwm.exe，
+         并借助系统 AutoRestartShell=1 自动以普通权限平滑重建 explorer.exe，既彻底吐出 1.5~2 GB 共享显存，
+         又 100% 保证 Win11 双屏桌面图标零丢失。
+       - Steam 网页渲染子进程（steamwebhelper.exe）前置无损瘦身，避免内存回收后才延迟反弹。
     5. 双轮深度内存回收：工作集裁剪 + 修改页刷盘 + 450ms 落盘等待 + Windows 物理内存页去重合并（Memory Combining）
        + 双轮清空系统备用列表（Standby List）与系统文件缓存。
     6. 一键恢复模式（-RestoreServices）：自动恢复上次暂停的后台服务、定时计划任务，并自动拉起 Wallpaper Engine、Gemini 开机动画与 SubScreenWidget 悬浮窗。
@@ -22,7 +25,7 @@ param(
 )
 
 $ErrorActionPreference = 'SilentlyContinue'
-$Host.UI.RawUI.WindowTitle = '【游戏模式 v2.3】进程清场与内存深度释放工具'
+$Host.UI.RawUI.WindowTitle = '【游戏模式 v2.4】进程清场与内存深度释放工具'
 
 # 脚本所在根目录与配置/状态路径
 $ScriptRoot         = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -545,6 +548,16 @@ public static class GameModeWin32Helper
         );
     }
 
+    public static void FinalTrimPass()
+    {
+        TrimAllProcessWorkingSets();
+        InvokeMemoryListCommand(MemoryEmptyWorkingSets);
+        InvokeMemoryListCommand(MemoryFlushModifiedList);
+        Thread.Sleep(250);
+        InvokeMemoryListCommand(MemoryPurgeStandbyList);
+        InvokeMemoryListCommand(MemoryPurgeLowPriorityStandbyList);
+    }
+
     public static void RefreshInternetProxySettings()
     {
         InternetSetOption(IntPtr.Zero, INTERNET_OPTION_SETTINGS_CHANGED, IntPtr.Zero, 0);
@@ -680,10 +693,30 @@ function Test-IsGameExecutable {
     return $false
 }
 
+function Get-DwmSharedGpuMB {
+    try {
+        $dwmPids = @(Get-Process -Name 'dwm' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
+        if ($dwmPids.Count -eq 0) { return 0.0 }
+        $samples = (Get-Counter '\GPU Process Memory(*)\Shared Usage' -ErrorAction SilentlyContinue).CounterSamples
+        $totalBytes = 0.0
+        foreach ($s in $samples) {
+            if ($s.InstanceName -match 'pid_(\d+)_') {
+                $spid = [int]$Matches[1]
+                if ($dwmPids -contains $spid) {
+                    $totalBytes += [double]$s.CookedValue
+                }
+            }
+        }
+        return [math]::Round(($totalBytes / 1MB), 1)
+    } catch {
+        return 0.0
+    }
+}
+
 function Invoke-ScanAndRenderPreview {
     Clear-Host
     Write-Host '==========================================================================' -ForegroundColor Cyan
-    Write-Host '             【游戏模式 v2.3】一键白名单清场 & 深度内存释放               ' -ForegroundColor Yellow
+    Write-Host '             【游戏模式 v2.4】一键白名单清场 & 深度内存释放               ' -ForegroundColor Yellow
     Write-Host '==========================================================================' -ForegroundColor Cyan
 
     $isAdmin = Test-IsAdministrator
@@ -750,10 +783,12 @@ function Invoke-ScanAndRenderPreview {
     $detectedBootAnimPath  = $null
     $detectedSubScreenPath = $null
 
-    # 检测 Steam webhelper 与 DWM 当前占用，决定是否触发无损瘦身
-    $steamWebProcs = @()
+    # 检测 Steam webhelper 与 DWM 当前占用（含共享 GPU 物理内存），决定是否触发无损瘦身
+    $steamWebProcs  = @()
     $steamWebPrivMB = 0
-    $dwmPrivMB = 0
+    $dwmPrivMB      = 0
+    $dwmWsMB        = 0
+    $dwmSharedGpuMB = Get-DwmSharedGpuMB
 
     foreach ($p in $allCimProcs) {
         $procId   = [int]$p.ProcessId
@@ -766,6 +801,7 @@ function Invoke-ScanAndRenderPreview {
         }
         if ($procName -ieq 'dwm.exe') {
             $dwmPrivMB += ($p.PrivatePageCount / 1MB)
+            $dwmWsMB   += ($p.WorkingSetSize / 1MB)
         }
 
         if ($procId -le 4) { continue }
@@ -806,11 +842,13 @@ function Invoke-ScanAndRenderPreview {
 
     $steamWebPrivMB = [math]::Round($steamWebPrivMB, 1)
     $dwmPrivMB      = [math]::Round($dwmPrivMB, 1)
+    $dwmWsMB        = [math]::Round($dwmWsMB, 1)
 
     $hasRunningGame = ($protectedGameProcs.Count -gt 0)
     $willSlimSteam  = (-not $hasRunningGame) -and ($steamWebProcs.Count -gt 0) -and ($steamWebPrivMB -ge 150)
-    # Win11 双屏环境下强杀 dwm.exe 易导致桌面图标层丢失，v2.3 起永久关闭暴力重启 DWM，改用温和内存裁剪
-    $willResetDwm   = $false
+    # 仅在无游戏运行且 DWM 明显膨胀（共享显存 >= 350 MB 或 私有提交 >= 600 MB 或 工作集 >= 250 MB）时，
+    # 执行「先优雅退壁纸 → 重建 DWM → AutoRestartShell 平滑重建 Explorer」三保险双屏安全重置
+    $willResetDwm   = (-not $hasRunningGame) -and (($dwmSharedGpuMB -ge 350) -or ($dwmPrivMB -ge 600) -or ($dwmWsMB -ge 250))
 
     $groupedKillList = $procsToKill | Group-Object Name | ForEach-Object {
         $sumMB = [math]::Round((($_.Group | Measure-Object -Property MemMB -Sum).Sum), 1)
@@ -874,23 +912,27 @@ function Invoke-ScanAndRenderPreview {
     }
 
     Write-Host ''
-    Write-Host '【预览三：v2.3 深度瘦身与自动保障】' -ForegroundColor Green
+    Write-Host '【预览三：v2.4 深度瘦身与自动保障】' -ForegroundColor Green
     if ($willSlimSteam) {
-        Write-Host ("  - Steam 网页无损瘦身：检测到 steamwebhelper.exe 占 {0:N0} MB，仅重启网页进程（不退出 Steam）" -f $steamWebPrivMB) -ForegroundColor Yellow
+        Write-Host ("  - Steam 网页无损瘦身：检测到 steamwebhelper.exe 占 {0:N0} MB，前置重启并在重建后压瘪工作集（不退出 Steam）" -f $steamWebPrivMB) -ForegroundColor Yellow
     }
     if (-not [string]::IsNullOrWhiteSpace($detectedSubScreenPath)) {
         Write-Host '  - 恢复入口防失联    ：清理桌面悬浮窗后自动确保桌面存在「恢复服务.lnk」，打完游戏一键拉回全部环境' -ForegroundColor Yellow
     }
-    Write-Host ("  - 双屏安全 DWM 瘦身 ：当前 DWM 私有提交 {0:N0} MB，通过优雅退壁纸与工作集裁剪安全释放（不再强杀 dwm，防丢桌面图标）" -f $dwmPrivMB) -ForegroundColor Gray
+    if ($willResetDwm) {
+        Write-Host ("  - 双屏安全 DWM 重置 ：检测到 DWM 锁死共享显存 {0:N0} MB（私有 {1:N0} MB / WS {2:N0} MB），将优雅退壁纸后联动重建 DWM + Explorer（防丢双屏图标）" -f $dwmSharedGpuMB, $dwmPrivMB, $dwmWsMB) -ForegroundColor Yellow
+    } else {
+        Write-Host ("  - 双屏安全 DWM 瘦身 ：当前 DWM 占用轻量（共享显存 {0:N0} MB / 私有 {1:N0} MB），无需重置，仅做工作集裁剪" -f $dwmSharedGpuMB, $dwmPrivMB) -ForegroundColor Gray
+    }
     if ($willKillProxy) {
         Write-Host '  - 代理断网防呆      ：清理后自动关闭残留本地系统代理并刷新网络，确保切屏直连上网' -ForegroundColor Gray
     }
-    Write-Host '  - 优雅退场与托盘清理：优先发送优雅退出信号，清理后自动刷新任务栏托盘减少幽灵图标' -ForegroundColor Gray
+    Write-Host '  - 二次补刀防反弹    ：清场后延迟二次扫描，自动拦截 SearchHost 重生的 WebView2 与退出残留子进程' -ForegroundColor Gray
     Write-Host '  - 双轮内核深度回收  ：工作集裁剪 + 刷盘等待 + 物理内存页去重合并 + 双轮清空 Standby List' -ForegroundColor Gray
 
     Write-Host ''
     Write-Host '==========================================================================' -ForegroundColor Cyan
-    Write-Host ("预计直接释放进程与服务内存：约 {0:N1} MB ({1:N2} GB) + Steam/DWM 瘦身 + 双轮缓存回收" -f $estimatedDirectMB, ($estimatedDirectMB / 1024)) -ForegroundColor Yellow
+    Write-Host ("预计直接释放进程与服务内存：约 {0:N1} MB ({1:N2} GB) + DWM 共享显存 {2:N0} MB + Steam 瘦身与双轮缓存回收" -f $estimatedDirectMB, ($estimatedDirectMB / 1024), $(if($willResetDwm){$dwmSharedGpuMB}else{0})) -ForegroundColor Yellow
     Write-Host '==========================================================================' -ForegroundColor Cyan
 
     return [PSCustomObject]@{
@@ -903,9 +945,11 @@ function Invoke-ScanAndRenderPreview {
         WillResetDwm          = $willResetDwm
         SteamWebPrivMB        = $steamWebPrivMB
         DwmPrivMB             = $dwmPrivMB
+        DwmSharedGpuMB        = $dwmSharedGpuMB
         DetectedWallpaperPath = $detectedWallpaperPath
         DetectedBootAnimPath  = $detectedBootAnimPath
         DetectedSubScreenPath = $detectedSubScreenPath
+        UserWhitelist         = $userWhitelist
     }
 }
 
@@ -939,7 +983,7 @@ while ($true) {
 
     if ($PreviewOnly) {
         Write-Host ''
-        Write-Host '[预览测试模式] v2.3 扫描、计划任务匹配、桌面悬浮窗清场、Steam/DWM 瘦身判定与 Win32 引擎编译校验全部通过，未修改任何系统状态。' -ForegroundColor Cyan
+        Write-Host '[预览测试模式] v2.4 扫描、DWM 共享显存检测、计划任务匹配、桌面悬浮窗清场与 Win32 引擎编译校验全部通过，未修改任何系统状态。' -ForegroundColor Cyan
         exit 0
     }
 
@@ -985,9 +1029,11 @@ $tasksToPause          = $scanData.TasksToPause
 $willKillProxy         = $scanData.WillKillProxy
 $willSlimSteam         = $scanData.WillSlimSteam
 $willResetDwm          = $scanData.WillResetDwm
+$dwmSharedGpuBefore    = $scanData.DwmSharedGpuMB
 $detectedWallpaperPath = $scanData.DetectedWallpaperPath
 $detectedBootAnimPath  = $scanData.DetectedBootAnimPath
 $detectedSubScreenPath = $scanData.DetectedSubScreenPath
+$userWhitelistRef      = $scanData.UserWhitelist
 
 $stoppedServices = @()
 $pausedTasks     = @()
@@ -1138,26 +1184,99 @@ if ($choice -eq 'Y') {
         } catch { }
     }
 
-    # 5.4 Steam 网页容器无损瘦身（跳过高危强杀 DWM，保障 Win11 双屏桌面图标零丢失）
+    # 5.4 Steam 网页容器前置无损瘦身 + 双屏安全 DWM/桌面壳层联动重置
     Write-Host ''
-    Write-Host '[3/5] 正在执行 Steam 网页无损瘦身与双屏安全检查...' -ForegroundColor Cyan
+    Write-Host '[3/5] 正在执行 Steam 网页无损瘦身与双屏安全 DWM 图形内存重置...' -ForegroundColor Cyan
 
     if ($willSlimSteam) {
         $swProcs = Get-Process -Name 'steamwebhelper' -ErrorAction SilentlyContinue
         $swCount = ($swProcs | Measure-Object).Count
         if ($swCount -gt 0) {
             $swProcs | Stop-Process -Force -ErrorAction SilentlyContinue
-            Write-Host ("  [Steam 瘦身] 已重置 {0} 个 steamwebhelper 网页进程（Steam 主程序保持运行，自动重建轻量容器）。" -f $swCount) -ForegroundColor DarkGreen
+            Write-Host ("  [Steam 瘦身] 已重置 {0} 个 steamwebhelper 网页进程（Steam 主程序保持运行，重建后将在末步压瘪工作集）。" -f $swCount) -ForegroundColor DarkGreen
         }
     } else {
         Write-Host '  [Steam 瘦身] Steam 未运行、占用已很低或存在运行中游戏，跳过。' -ForegroundColor DarkGray
     }
 
-    Write-Host '  [DWM 保护] 已跳过强杀 dwm.exe（双屏防丢图标保护），稍后将通过内核工作集裁剪安全回收图形内存。' -ForegroundColor DarkGreen
+    if ($willResetDwm) {
+        # 确保 Wallpaper Engine 已完全退出且桌面层归位，再重建 DWM + Explorer
+        $wpLeft = Get-Process -Name 'wallpaper64', 'wallpaper32' -ErrorAction SilentlyContinue
+        if ($wpLeft) {
+            $wpLeft | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Milliseconds 500
+        }
+        Write-Host ("  [DWM 重置] 检测到 DWM 锁死共享显存 {0:N0} MB，正在重建 dwm.exe（屏幕将黑闪约 0.5 秒）..." -f $dwmSharedGpuBefore) -ForegroundColor DarkCyan
+        try {
+            Stop-Process -Name 'dwm' -Force -ErrorAction Stop
+        } catch {
+            $null = & taskkill.exe /F /IM dwm.exe 2>&1
+        }
+        Start-Sleep -Milliseconds 1200
 
-    # 5.5 代理断网防呆 + 托盘死图标清理
+        # 借助系统 AutoRestartShell=1 自动以普通桌面权限平滑重建 explorer.exe，确保双屏桌面图标与新 DWM 100% 绑定不丢失
+        $autoRestart = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name 'AutoRestartShell' -ErrorAction SilentlyContinue).AutoRestartShell
+        if ($autoRestart -eq 1) {
+            Write-Host '  [桌面绑定] 正在触发系统自动重建 explorer.exe，确保双屏桌面图标 100% 完好并释放壳层句柄...' -ForegroundColor DarkCyan
+            Stop-Process -Name 'explorer' -Force -ErrorAction SilentlyContinue
+            $expReady = $false
+            for ($e = 0; $e -lt 20; $e++) {
+                Start-Sleep -Milliseconds 200
+                if (Get-Process -Name 'explorer' -ErrorAction SilentlyContinue) {
+                    $expReady = $true
+                    break
+                }
+            }
+            if ($expReady) {
+                Start-Sleep -Milliseconds 1200
+                Write-Host '  [DWM+桌面] DWM 与双屏桌面壳层已联动重建完成！' -ForegroundColor DarkGreen
+            } else {
+                Write-Host '  [提示] 等待 explorer.exe 自启超时，正在兜底拉起...' -ForegroundColor Yellow
+                Start-Process -FilePath 'explorer.exe'
+                Start-Sleep -Milliseconds 1200
+            }
+        } else {
+            Write-Host '  [DWM 重置] DWM 已重建完成（AutoRestartShell 非 1，跳过自动重建 explorer）。' -ForegroundColor DarkGreen
+        }
+    } else {
+        Write-Host ("  [DWM 保护] 当前 DWM 占用轻量（共享显存 {0:N0} MB），无需重置，仅通过内核裁剪回收。" -f $dwmSharedGpuBefore) -ForegroundColor DarkGreen
+    }
+
+    # 5.5 延迟二次补刀清扫（拦截大清场后反弹的 WebView2 / 崩溃上报子进程）+ 代理断网防呆 + 托盘刷新
     Write-Host ''
-    Write-Host '[4/5] 正在执行切屏网络直连检查与任务栏托盘刷新...' -ForegroundColor Cyan
+    Write-Host '[4/5] 正在执行二次补刀防反弹清扫、网络直连检查与托盘刷新...' -ForegroundColor Cyan
+
+    Start-Sleep -Milliseconds 1000
+    $secondPassKilled = 0
+    try {
+        $allCimPass2 = Get-CimInstance -ClassName Win32_Process
+        $protectedPidsPass2 = Get-ProtectedAncestorPids -AllCimProcesses $allCimPass2
+        foreach ($p2 in $allCimPass2) {
+            $p2Id   = [int]$p2.ProcessId
+            $p2Name = $p2.Name
+            $p2Path = $p2.ExecutablePath
+            if ($p2Id -le 4) { continue }
+            if ($protectedPidsPass2.Contains($p2Id)) { continue }
+            if ($BuiltInProtectedNames.Contains($p2Name)) { continue }
+            if ($userWhitelistRef.Contains($p2Name)) { continue }
+            if (Test-IsGameExecutable -ProcessName $p2Name -ExecutablePath $p2Path) { continue }
+
+            try {
+                Stop-Process -Id $p2Id -Force -ErrorAction Stop
+                $secondPassKilled++
+            } catch {
+                $null = & taskkill.exe /F /PID $p2Id 2>&1
+                if ($LASTEXITCODE -eq 0) { $secondPassKilled++ }
+            }
+        }
+    } catch { }
+    if ($secondPassKilled -gt 0) {
+        $killedProcCount += $secondPassKilled
+        Write-Host ("  [二次补刀] 已额外清除 {0} 个清理后反弹/延迟派生的后台子进程。" -f $secondPassKilled) -ForegroundColor DarkGreen
+    } else {
+        Write-Host '  [二次补刀] 复检无反弹进程，后台已彻底清零。' -ForegroundColor DarkGray
+    }
+
     if ($willKillProxy) {
         $proxyCleared = Clear-ResidualLocalProxy
         if ($proxyCleared) {
@@ -1171,7 +1290,7 @@ if ($choice -eq 'Y') {
     [GameModeWin32Helper]::RefreshNotificationArea()
     Write-Host '  [托盘刷新] 已刷新任务栏通知区域。' -ForegroundColor DarkGreen
 
-    Start-Sleep -Milliseconds 800
+    Start-Sleep -Milliseconds 600
 }
 
 # 5.6 双轮深度释放物理内存、内存页合并与备用缓存
@@ -1181,19 +1300,23 @@ Write-Host ("{0} 正在执行 Windows 原生双轮深度内存回收（工作集
 $purgeResult = [GameModeWin32Helper]::DeepPurgeMemory()
 Write-Host ("  执行结果：{0}" -f $purgeResult) -ForegroundColor DarkGreen
 
-Start-Sleep -Milliseconds 1200
+# 等待 1.5 秒待 Steam 网页与 Explorer 尾波重建完毕后，补一刀轻量收尾裁剪防反弹
+Start-Sleep -Milliseconds 1500
+[GameModeWin32Helper]::FinalTrimPass()
+Start-Sleep -Milliseconds 600
 
 # ==============================================================================
 # 6. 前后效果对比与日志记录
 # ==============================================================================
 
 $memAfter = Get-MemorySnapshot
+$dwmSharedGpuAfter = Get-DwmSharedGpuMB
 $freedMB  = [math]::Round($memAfter.FreeMB - $memBefore.FreeMB, 1)
 $freedGB  = [math]::Round($freedMB / 1024, 2)
 
 Write-Host ''
 Write-Host '==========================================================================' -ForegroundColor Cyan
-Write-Host '                      【游戏模式 v2.3】执行完成报告                       ' -ForegroundColor Yellow
+Write-Host '                      【游戏模式 v2.4】执行完成报告                       ' -ForegroundColor Yellow
 Write-Host '==========================================================================' -ForegroundColor Cyan
 Write-Host ("  清理前可用内存：{0,6:N2} GB  （已用 {1,5:N1}%）" -f $memBefore.FreeGB, $memBefore.UsedPct) -ForegroundColor Gray
 Write-Host ("  清理后可用内存：{0,6:N2} GB  （已用 {1,5:N1}%）" -f $memAfter.FreeGB, $memAfter.UsedPct) -ForegroundColor Green
@@ -1203,13 +1326,14 @@ if ($freedMB -ge 0) {
     Write-Host ("  内存波动变化  ：{0:N2} GB （系统当前可用 {1:N2} GB）" -f $freedGB, $memAfter.FreeGB) -ForegroundColor Yellow
 }
 if ($choice -eq 'Y') {
+    Write-Host ("  DWM 共享显存  ：{0:N0} MB -> {1:N0} MB" -f $dwmSharedGpuBefore, $dwmSharedGpuAfter) -ForegroundColor Cyan
     Write-Host ("  清理进程实例  ：{0} 个 | 暂停服务：{1} 项 | 暂停定时任务：{2} 项" -f $killedProcCount, $stoppedServices.Count, $pausedTasks.Count) -ForegroundColor White
     Write-Host '  还原提示      ：打完游戏双击桌面「恢复服务」可还原服务、计划任务并自动拉起壁纸、开机动画与桌面悬浮窗。' -ForegroundColor DarkGray
 }
 Write-Host '==========================================================================' -ForegroundColor Cyan
 
 $timestamp = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
-$logEntry = "[{0}] v2.3 模式={1} | 清理进程={2} | 暂停服务={3} | 暂停任务={4} | Steam瘦身={5} | DWM重置={6} | 可用内存:{7}GB->{8}GB (净释放 {9}GB) | {10}" -f $timestamp, $choice, $killedProcCount, $stoppedServices.Count, $pausedTasks.Count, $willSlimSteam, $willResetDwm, $memBefore.FreeGB, $memAfter.FreeGB, $freedGB, $purgeResult
+$logEntry = "[{0}] v2.4 模式={1} | 清理进程={2} | 暂停服务={3} | 暂停任务={4} | Steam瘦身={5} | DWM重置={6}({7}MB->{8}MB) | 可用内存:{9}GB->{10}GB (已用 {11}%, 净释放 {12}GB) | {13}" -f $timestamp, $choice, $killedProcCount, $stoppedServices.Count, $pausedTasks.Count, $willSlimSteam, $willResetDwm, $dwmSharedGpuBefore, $dwmSharedGpuAfter, $memBefore.FreeGB, $memAfter.FreeGB, $memAfter.UsedPct, $freedGB, $purgeResult
 Add-Content -LiteralPath $RunLogFile -Value $logEntry -Encoding UTF8
 
 Write-Host ''

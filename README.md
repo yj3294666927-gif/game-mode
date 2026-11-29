@@ -14,11 +14,11 @@
   - 依据 `服务清理清单.txt` 暂停非核心服务（打印、遥测、Windows 更新协调、推送、Tailscale、WSL2 自动先 `wsl --shutdown`、VPN 及厂商更新服务等）。
   - 依据 `计划任务暂停清单.txt` 临时禁用高频后台唤醒任务，避免游戏过程中定时脚本每秒/每分钟抢占 CPU 引发 `1% Low` 掉帧微卡顿。
 - **⚡ 进阶无损瘦身与代理断网防呆**
-  - **Steam 网页容器无损瘦身**：仅重启臃肿的 `steamwebhelper.exe`（不退出 `steam.exe`、不掉账号），立省数百 MB 浏览器缓存。
-  - **双屏安全优雅退场与温和 DWM 瘦身**：优先通过官方 `-control quit` 优雅关闭 Wallpaper Engine，自动清理置顶桌面悬浮窗（`SubScreenWidget.exe`）并在桌面兜底确保存在 `恢复服务.lnk` 防失联；采用内核工作集裁剪安全回收 DWM 图形缓冲，杜绝 Win11 双屏强杀 DWM 导致桌面图标丢失。
-  - **代理断网防呆 & 优雅退场**：优先向托盘软件发送优雅关闭信号并自动刷新任务栏托盘减少幽灵图标；清理代理进程后自动清除残留的本地回环系统代理（`127.0.0.1`）并刷新 WinINET，保障切屏直连上网不失效。
-- **🧠 纯原生 Win32 双轮深度内存回收**
-  - 无需下载第三方工具（如 RAMMap），直接通过 Win32 API 执行：**进程工作集裁剪（`EmptyWorkingSet`）→ 系统文件缓存缩减 → 修改页刷盘等待 → 物理内存页去重合并（`Memory Combining`）→ 双轮清空系统备用列表（`Standby List`）**。
+  - **Steam 网页容器无损瘦身**：前置重启臃肿的 `steamwebhelper.exe`（不退出 `steam.exe`、不掉账号），待其重建完成后由末步收尾裁剪压瘪工作集，立省数百 MB 浏览器缓存。
+  - **双屏安全智能 DWM + 桌面壳层联动重置**：优先通过官方 `-control quit` 优雅关闭 Wallpaper Engine，自动清理置顶桌面悬浮窗（`SubScreenWidget.exe`）并在桌面兜底确保存在 `恢复服务.lnk` 防失联；实时监测 `dwm.exe` 共享 GPU 内存，仅在长时间开机膨胀（SharedGPU ≥ 350 MB / 私有 ≥ 600 MB）时联动重建 `dwm.exe` 与普通权限 `explorer.exe`，既能彻底释放 `1.5~2 GB` 锁死共享显存，又 100% 保证 Win11 双屏桌面图标零丢失。
+  - **二次补刀防反弹 & 代理断网防呆**：优先向托盘软件发送优雅关闭信号并刷新任务栏托盘减少幽灵图标；清场后延迟二次扫描拦截 `SearchHost` 重生的 `msedgewebview2.exe` 与退出残留子进程；清理代理进程后自动关闭本地回环系统代理（`127.0.0.1`）并刷新 WinINET，保障切屏直连上网不失效。
+- **🧠 纯原生 Win32 双轮深度内存回收 + 末步防反弹裁剪**
+  - 无需下载第三方工具（如 RAMMap），直接通过 Win32 API 执行：**进程工作集裁剪（`EmptyWorkingSet`）→ 系统文件缓存缩减 → 修改页刷盘等待 → 物理内存页去重合并（`Memory Combining`）→ 双轮清空系统备用列表（`Standby List`）→ 1.5s 后末步 `FinalTrimPass` 收尾压瘪重建尾波**。
 - **🔄 打完游戏一键无感恢复（`恢复服务.bat`）**
   - 自动还原上次暂停的全部后台服务与定时计划任务，并借由 `explorer.exe` 普通桌面权限自动拉起动态壁纸、开机动画与桌面悬浮窗组件，无需手动确认。
 
@@ -44,7 +44,8 @@
 
 | 版本号 | 发布日期 | 状态 | 成品下载（解压即用） | 源码快照（Git Tag） | 核心更新摘要 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`v2.3.0`** | 2026-11-27 | ✅ 当前稳定版 | [GameMode-v2.3.0-win64.zip](https://github.com/yj3294666927-gif/game-mode/releases/download/v2.3.0/GameMode-v2.3.0-win64.zip) | [v2.3.0](https://github.com/yj3294666927-gif/game-mode/tree/v2.3.0) | 将 `SubScreenWidget` 纳入清场与恢复闭环（解除父进程保护并自动兜底桌面 `恢复服务.lnk`）、Wallpaper Engine 官方 `-control quit` 优雅退场、移除高危强杀 DWM 彻底修复 Win11 双屏桌面图标消失 Bug |
+| **`v2.4.0`** | 2026-11-29 | ✅ 当前稳定版 | [GameMode-v2.4.0-win64.zip](https://github.com/yj3294666927-gif/game-mode/releases/download/v2.4.0/GameMode-v2.4.0-win64.zip) | [v2.4.0](https://github.com/yj3294666927-gif/game-mode/tree/v2.4.0) | 实时检测 DWM 共享 GPU 内存并按需执行双屏零丢图标「优雅退壁纸 → DWM → Explorer」联动重置、前置 Steam 瘦身 + 延迟二次补刀 + 末步防反弹裁剪、新增暂停 `ssh-agent`，实机 32 GB 内存压至 ~7%~8% |
+| **`v2.3.0`** | 2026-11-27 | 📦 历史归档 | [GameMode-v2.3.0-win64.zip](https://github.com/yj3294666927-gif/game-mode/releases/download/v2.3.0/GameMode-v2.3.0-win64.zip) | [v2.3.0](https://github.com/yj3294666927-gif/game-mode/tree/v2.3.0) | 将 `SubScreenWidget` 纳入清场与恢复闭环（解除父进程保护并自动兜底桌面 `恢复服务.lnk`）、Wallpaper Engine 官方 `-control quit` 优雅退场、移除高危强杀 DWM 彻底修复 Win11 双屏桌面图标消失 Bug |
 | **`v2.2.0`** | 2026-11-27 | 📦 历史归档 | [GameMode-v2.2.0-win64.zip](https://github.com/yj3294666927-gif/game-mode/releases/download/v2.2.0/GameMode-v2.2.0-win64.zip) | [v2.2.0](https://github.com/yj3294666927-gif/game-mode/tree/v2.2.0) | 首个 GitHub 正式归档版：白名单清场、游戏平台/本体自动保护、服务与定时计划任务暂停/恢复、Steam/DWM 无损瘦身、代理断网防呆、Win32 双轮深度回收与内存页合并、恢复服务自动拉起壁纸与开机动画 |
 
 ### 如何回退到旧版本

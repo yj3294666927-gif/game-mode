@@ -45,5 +45,8 @@ GigabyteUpdateService
 # 本机已安装：绿联网卡驱动自动安装后台服务
 WifiAutoInstallSrv
 
+# OpenSSH 密钥代理后台服务（打游戏用不到，若运行则暂停）
+ssh-agent
+
 # 可选：罗技外设灯光同步服务（仅占约 5 MB，如需连灯效一起停，去掉行首 #）
 # logi_lamparray_service
